@@ -118,6 +118,9 @@ export default function Home() {
     showBankInfo: true,
     showNotes: true,
     showFooterMessage: true,
+    showWatermark: false,
+    watermarkText: "DRAFT",
+    watermarkOpacity: 10,
     invoiceTitle: "INVOICE",
     invoiceColor: "#7c3aed", // purple-600
     pageTitle: "Kalkulator Jasa Desain",
@@ -642,6 +645,7 @@ ${notes}
                   { key: "showBankInfo", label: "Rekening" },
                   { key: "showNotes", label: "Catatan" },
                   { key: "showFooterMessage", label: "Pesan Footer" },
+                  { key: "showWatermark", label: "Watermark" },
                 ].map(item => (
                   <label key={item.key} className="flex items-center gap-1 cursor-pointer text-[var(--text-muted)] hover:text-white">
                     <input type="checkbox" className="w-3 h-3 accent-[var(--accent)]"
@@ -651,6 +655,20 @@ ${notes}
                   </label>
                 ))}
               </div>
+              {displaySettings.showWatermark && (
+                <div className="mt-2 flex gap-2 items-center">
+                  <input type="text" className="input-field py-1 text-xs flex-1" placeholder="Teks Watermark"
+                    value={displaySettings.watermarkText}
+                    onChange={(e) => setDisplaySettings({ ...displaySettings, watermarkText: e.target.value })} />
+                  <div className="flex items-center gap-1">
+                    <span className="text-xs text-[var(--text-muted)]">Opacity:</span>
+                    <input type="range" min="5" max="30" className="w-16 h-2 accent-[var(--accent)]"
+                      value={displaySettings.watermarkOpacity}
+                      onChange={(e) => setDisplaySettings({ ...displaySettings, watermarkOpacity: parseInt(e.target.value) })} />
+                    <span className="text-xs text-[var(--text-muted)] w-6">{displaySettings.watermarkOpacity}%</span>
+                  </div>
+                </div>
+              )}
               {displaySettings.showNotes && (
                 <textarea className="input-field mt-2 w-full text-xs py-2" rows={2}
                   placeholder="Catatan invoice (syarat, ketentuan, dll)"
@@ -747,7 +765,22 @@ ${notes}
                 className="px-3 py-1.5 rounded-lg glass-card hover:bg-[var(--bg-card-hover)] text-sm">📋 Copy</button>
             </div>
 
-            <div ref={invoiceRef} className="bg-white text-gray-900 rounded-xl overflow-hidden shadow-2xl print:shadow-none print:rounded-none">
+            <div ref={invoiceRef} className="bg-white text-gray-900 rounded-xl overflow-hidden shadow-2xl print:shadow-none print:rounded-none relative">
+              {/* Watermark */}
+              {displaySettings.showWatermark && displaySettings.watermarkText && (
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10 overflow-hidden">
+                  <div
+                    className="text-gray-400 font-bold text-6xl uppercase tracking-widest select-none whitespace-nowrap"
+                    style={{
+                      transform: "rotate(-35deg)",
+                      opacity: displaySettings.watermarkOpacity / 100,
+                      fontSize: "clamp(40px, 10vw, 80px)",
+                    }}
+                  >
+                    {displaySettings.watermarkText}
+                  </div>
+                </div>
+              )}
               {displaySettings.showHeader && (
                 <div className="text-white p-5 print:p-6" style={{ background: `linear-gradient(135deg, ${displaySettings.invoiceColor} 0%, #3b82f6 100%)` }}>
                   <div className="flex justify-between items-start">
