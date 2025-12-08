@@ -16,6 +16,11 @@ interface ClientInfo {
   company?: string;
 }
 
+interface SavedClient extends ClientInfo {
+  id: string;
+  createdAt: string;
+}
+
 interface Invoice {
   id: string;
   invoiceNumber: string;
@@ -104,6 +109,38 @@ export default function Home() {
   ]);
   const [copiedText, setCopiedText] = useState("");
 
+  // Saved Clients
+  const [savedClients, setSavedClients] = useState<SavedClient[]>([]);
+  const [showClientSelector, setShowClientSelector] = useState(false);
+
+  // Toast Notifications
+  interface Toast {
+    id: string;
+    message: string;
+    type: "success" | "error" | "info";
+  }
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  // Collapsible Sections
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({
+    business: true,
+    display: true,
+  });
+
+  // Show Toast Helper
+  const showToast = (message: string, type: Toast["type"] = "success") => {
+    const id = generateId();
+    setToasts(prev => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 3000);
+  };
+
+  const toggleSection = (section: string) => {
+    setCollapsedSections(prev => ({ ...prev, [section]: !prev[section] }));
+  };
+
+
   // Invoice Display Settings
   const [displaySettings, setDisplaySettings] = useState({
     showHeader: true,
@@ -134,12 +171,16 @@ export default function Home() {
     const savedBusiness = localStorage.getItem("businessInfo");
     const savedSettings = localStorage.getItem("invoiceSettings");
     const savedDisplay = localStorage.getItem("displaySettings");
+    const savedClientsList = localStorage.getItem("savedClients");
 
     if (savedHistory) {
       setInvoiceHistory(JSON.parse(savedHistory));
     }
     if (savedNextNumber) {
       setNextInvoiceNumber(parseInt(savedNextNumber));
+    }
+    if (savedClientsList) {
+      setSavedClients(JSON.parse(savedClientsList));
     }
     if (savedBusiness) {
       const business = JSON.parse(savedBusiness);
@@ -202,6 +243,11 @@ export default function Home() {
     localStorage.setItem("displaySettings", JSON.stringify(displaySettings));
   }, [displaySettings]);
 
+  // Save clients list
+  useEffect(() => {
+    localStorage.setItem("savedClients", JSON.stringify(savedClients));
+  }, [savedClients]);
+
   // Calculations
   const subtotal = items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
   const discountAmount = discountType === "percentage"
@@ -251,7 +297,7 @@ export default function Home() {
     const month = String(new Date().getMonth() + 1).padStart(2, "0");
     setInvoiceNumber(`INV-${year}${month}-${String(newNextNumber).padStart(4, "0")}`);
 
-    alert(`Invoice ${newInvoice.invoiceNumber} berhasil disimpan!`);
+    showToast(`Invoice ${newInvoice.invoiceNumber} berhasil disimpan!`, "success");
   };
 
   // Load Invoice from History
@@ -273,6 +319,59 @@ export default function Home() {
       const updatedHistory = invoiceHistory.filter(inv => inv.id !== id);
       setInvoiceHistory(updatedHistory);
       localStorage.setItem("invoiceHistory", JSON.stringify(updatedHistory));
+    }
+  };
+
+  // Save Client to List
+  const saveClientToList = () => {
+    if (!client.name.trim()) {
+      showToast("Nama klien harus diisi untuk menyimpan!", "error");
+      return;
+    }
+
+    // Check if client already exists by name
+    const existingIndex = savedClients.findIndex(
+      c => c.name.toLowerCase() === client.name.toLowerCase()
+    );
+
+    if (existingIndex >= 0) {
+      if (confirm(`Client "${client.name}" sudah ada. Update data?`)) {
+        const updatedClients = [...savedClients];
+        updatedClients[existingIndex] = {
+          ...client,
+          id: savedClients[existingIndex].id,
+          createdAt: savedClients[existingIndex].createdAt,
+        };
+        setSavedClients(updatedClients);
+        showToast("Data client berhasil diupdate!", "success");
+      }
+    } else {
+      const newClient: SavedClient = {
+        ...client,
+        id: generateId(),
+        createdAt: new Date().toISOString(),
+      };
+      setSavedClients([newClient, ...savedClients]);
+      showToast(`Client "${client.name}" berhasil disimpan!`, "success");
+    }
+  };
+
+  // Load Client from Saved List
+  const loadClientFromList = (savedClient: SavedClient) => {
+    setClient({
+      name: savedClient.name,
+      email: savedClient.email,
+      phone: savedClient.phone,
+      company: savedClient.company,
+    });
+    setShowClientSelector(false);
+  };
+
+  // Delete Client from List
+  const deleteClientFromList = (id: string) => {
+    if (confirm("Hapus client ini dari daftar tersimpan?")) {
+      setSavedClients(savedClients.filter(c => c.id !== id));
+      showToast("Client berhasil dihapus", "info");
     }
   };
 
@@ -365,7 +464,7 @@ ${bankAccounts.map(acc => `${acc.bank} ${acc.number} a.n ${acc.name}`).join("\n"
 ${notes}
     `.trim();
     navigator.clipboard.writeText(text);
-    alert("Invoice disalin ke clipboard!");
+    showToast("Invoice disalin ke clipboard!", "success");
   };
 
   const getStatusColor = (status: Invoice["status"]) => {
@@ -378,6 +477,21 @@ ${notes}
 
   return (
     <div className="min-h-screen py-6 px-4 sm:py-8 sm:px-6 lg:px-8 print:bg-white print:p-0">
+      {/* Toast Notifications */}
+      <div className="toast-container print:hidden">
+        {toasts.map(toast => (
+          <div key={toast.id} className={`toast toast-${toast.type}`}>
+            <span>{toast.type === "success" ? "✓" : toast.type === "error" ? "✕" : "ℹ"}</span>
+            <span>{toast.message}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Click Away Overlay for Dropdowns */}
+      {showClientSelector && (
+        <div className="click-away-overlay" onClick={() => setShowClientSelector(false)} />
+      )}
+
       <div className="fixed inset-0 -z-10 overflow-hidden print:hidden">
         <div className="absolute -top-40 -right-40 w-80 h-80 rounded-full opacity-20"
           style={{ background: "radial-gradient(circle, var(--primary-start) 0%, transparent 70%)" }} />
@@ -391,57 +505,66 @@ ${notes}
           <h1 className="text-2xl sm:text-3xl font-bold gradient-text">
             Kalkulator & Invoice
           </h1>
+          <p className="text-xs text-[var(--text-muted)] mt-1">Buat invoice profesional dengan mudah</p>
         </header>
 
         {/* View Toggle */}
         <div className="flex gap-2 mb-5 print:hidden">
           <button
             onClick={() => setActiveView("calculator")}
-            className={`flex-1 py-2.5 px-3 rounded-xl font-medium transition-all text-sm ${activeView === "calculator"
-              ? "bg-gradient-to-r from-[var(--primary-start)] to-[var(--primary-end)] text-white"
+            className={`flex-1 py-3 px-4 rounded-xl font-medium transition-all text-sm ${activeView === "calculator"
+              ? "bg-gradient-to-r from-[var(--primary-start)] to-[var(--primary-end)] text-white shadow-lg"
               : "glass-card text-[var(--text-secondary)] hover:text-white"
               }`}
           >
-            🧮 Kalkulator
+            <span className="flex items-center justify-center gap-2">
+              🧮 <span className="hidden sm:inline">Kalkulator</span>
+            </span>
           </button>
           <button
             onClick={() => setActiveView("invoice")}
-            className={`flex-1 py-2.5 px-3 rounded-xl font-medium transition-all text-sm ${activeView === "invoice"
-              ? "bg-gradient-to-r from-[var(--accent)] to-[#0891B2] text-white"
+            className={`flex-1 py-3 px-4 rounded-xl font-medium transition-all text-sm ${activeView === "invoice"
+              ? "bg-gradient-to-r from-[var(--accent)] to-[#0891B2] text-white shadow-lg"
               : "glass-card text-[var(--text-secondary)] hover:text-white"
               }`}
           >
-            📄 Invoice
+            <span className="flex items-center justify-center gap-2">
+              📄 <span className="hidden sm:inline">Preview</span>
+            </span>
           </button>
           <button
             onClick={() => setActiveView("history")}
-            className={`flex-1 py-2.5 px-3 rounded-xl font-medium transition-all text-sm ${activeView === "history"
-              ? "bg-gradient-to-r from-orange-500 to-red-500 text-white"
+            className={`flex-1 py-3 px-4 rounded-xl font-medium transition-all text-sm ${activeView === "history"
+              ? "bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-lg"
               : "glass-card text-[var(--text-secondary)] hover:text-white"
               }`}
           >
-            📚 History ({invoiceHistory.length})
+            <span className="flex items-center justify-center gap-2">
+              📚 <span className="hidden sm:inline">History</span> <span className="text-xs opacity-75">({invoiceHistory.length})</span>
+            </span>
           </button>
         </div>
 
         {/* Calculator View */}
         {activeView === "calculator" && (
-          <div className="space-y-4 print:hidden">
+          <div className="space-y-4 print:hidden page-with-fab">
             {/* Quick Add */}
-            <section className="glass-card p-3">
-              <div className="flex items-center justify-between mb-2">
-                <h2 className="text-sm font-semibold">⚡ Tambah Cepat</h2>
-                <button onClick={resetForm} className="text-xs text-[var(--text-muted)] hover:text-white">
+            <section className="card-section">
+              <div className="card-section-header">
+                <h2 className="card-section-title">⚡ Tambah Cepat</h2>
+                <button onClick={resetForm} className="btn-secondary text-xs py-1.5 px-3">
                   🔄 Reset
                 </button>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {serviceTemplates.map((t, i) => (
-                  <button key={i} onClick={() => applyTemplate(t)}
-                    className="px-2 py-1 text-xs rounded-full glass-card hover:bg-[var(--bg-card-hover)]">
-                    + {t.name}
-                  </button>
-                ))}
+              <div className="card-section-body">
+                <div className="flex flex-wrap gap-2">
+                  {serviceTemplates.map((t, i) => (
+                    <button key={i} onClick={() => applyTemplate(t)}
+                      className="px-3 py-1.5 text-xs rounded-full glass-card hover:bg-[var(--bg-card-hover)] transition-all hover:scale-105">
+                      + {t.name}
+                    </button>
+                  ))}
+                </div>
               </div>
             </section>
 
@@ -552,7 +675,61 @@ ${notes}
 
             {/* Client & Invoice Info */}
             <section className="glass-card p-3">
-              <h2 className="text-sm font-semibold mb-2">👤 Klien & Invoice</h2>
+              <div className="flex items-center justify-between mb-2">
+                <h2 className="text-sm font-semibold">👤 Klien & Invoice</h2>
+                <div className="flex gap-1.5">
+                  <div className="relative">
+                    <button
+                      onClick={() => setShowClientSelector(!showClientSelector)}
+                      className="px-2 py-1 text-xs rounded glass-card hover:bg-[var(--bg-card-hover)] flex items-center gap-1"
+                    >
+                      � Pilih Client ({savedClients.length})
+                    </button>
+                    {showClientSelector && savedClients.length > 0 && (
+                      <div className="absolute right-0 top-full mt-1 w-72 max-h-64 overflow-y-auto z-50 glass-card rounded-lg shadow-xl border border-[var(--border-color)]">
+                        {savedClients.map((sc) => (
+                          <div
+                            key={sc.id}
+                            className="p-2 hover:bg-[var(--bg-card-hover)] border-b border-[var(--border-color)] last:border-b-0 flex items-center gap-2"
+                          >
+                            <div
+                              className="flex-1 cursor-pointer min-w-0"
+                              onClick={() => loadClientFromList(sc)}
+                            >
+                              <div className="font-medium text-sm truncate">{sc.name}</div>
+                              <div className="text-[10px] text-[var(--text-muted)] truncate">
+                                {sc.company && `${sc.company} • `}
+                                {sc.email || sc.phone || "No contact"}
+                              </div>
+                            </div>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                deleteClientFromList(sc.id);
+                              }}
+                              className="p-1 text-red-400 hover:bg-red-500/20 rounded text-xs"
+                            >
+                              🗑️
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {showClientSelector && savedClients.length === 0 && (
+                      <div className="absolute right-0 top-full mt-1 w-48 z-50 glass-card rounded-lg shadow-xl border border-[var(--border-color)] p-3 text-center text-xs text-[var(--text-muted)]">
+                        Belum ada client tersimpan
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    onClick={saveClientToList}
+                    className="px-2 py-1 text-xs rounded glass-card hover:bg-[var(--bg-card-hover)]"
+                    title="Simpan data client untuk digunakan lagi nanti"
+                  >
+                    💾 Simpan
+                  </button>
+                </div>
+              </div>
               <div className="grid gap-2 grid-cols-2 sm:grid-cols-3">
                 <input type="text" className="input-field py-1.5 text-sm" placeholder="Nama Klien *"
                   value={client.name} onChange={(e) => setClient({ ...client, name: e.target.value })} />
@@ -569,134 +746,186 @@ ${notes}
               </div>
             </section>
 
-            {/* Business Info */}
-            <section className="glass-card p-3">
-              <h2 className="text-sm font-semibold mb-2">🏢 Bisnis</h2>
-              <div className="grid gap-2 grid-cols-2 sm:grid-cols-3 mb-2">
-                <input type="text" className="input-field py-1.5 text-sm" placeholder="Nama Bisnis"
-                  value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
-                <input type="text" className="input-field py-1.5 text-sm" placeholder="Email"
-                  value={businessEmail} onChange={(e) => setBusinessEmail(e.target.value)} />
-                <input type="text" className="input-field py-1.5 text-sm" placeholder="Telepon"
-                  value={businessPhone} onChange={(e) => setBusinessPhone(e.target.value)} />
+            {/* Business Info - Collapsible */}
+            <section className="card-section">
+              <div
+                className="card-section-header cursor-pointer select-none hover:bg-[var(--bg-card-hover)] transition-colors"
+                onClick={() => toggleSection("business")}
+              >
+                <h2 className="card-section-title">🏢 Bisnis & Pembayaran</h2>
+                <span className={`transition-transform ${collapsedSections.business ? "" : "rotate-180"}`}>▼</span>
               </div>
-              <div className="border-t border-[var(--border-color)] pt-2 mt-2">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs text-[var(--text-muted)]">💳 Rekening Bank</span>
-                  <button onClick={() => setBankAccounts([...bankAccounts, { id: generateId(), bank: "", number: "", name: "" }])}
-                    className="text-xs px-2 py-0.5 rounded glass-card hover:bg-[var(--bg-card-hover)]">+ Tambah</button>
-                </div>
-                {bankAccounts.map((acc, idx) => (
-                  <div key={acc.id} className="grid gap-1 grid-cols-12 items-center mb-1">
-                    <input type="text" className="input-field py-1 text-xs col-span-2" placeholder="Bank"
-                      value={acc.bank} onChange={(e) => {
-                        const updated = [...bankAccounts];
-                        updated[idx].bank = e.target.value;
-                        setBankAccounts(updated);
-                      }} />
-                    <input type="text" className="input-field py-1 text-xs col-span-4" placeholder="No Rekening"
-                      value={acc.number} onChange={(e) => {
-                        const updated = [...bankAccounts];
-                        updated[idx].number = e.target.value;
-                        setBankAccounts(updated);
-                      }} />
-                    <input type="text" className="input-field py-1 text-xs col-span-5" placeholder="a.n Nama"
-                      value={acc.name} onChange={(e) => {
-                        const updated = [...bankAccounts];
-                        updated[idx].name = e.target.value;
-                        setBankAccounts(updated);
-                      }} />
-                    <button onClick={() => bankAccounts.length > 1 && setBankAccounts(bankAccounts.filter(a => a.id !== acc.id))}
-                      disabled={bankAccounts.length === 1}
-                      className="col-span-1 text-red-400 hover:text-red-300 disabled:opacity-30 text-xs">×</button>
+              {!collapsedSections.business && (
+                <div className="card-section-body">
+                  <div className="grid gap-3 grid-cols-1 sm:grid-cols-3 mb-4">
+                    <div>
+                      <label className="form-label">Nama Bisnis</label>
+                      <input type="text" className="input-field py-2 text-sm"
+                        value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className="form-label">Email</label>
+                      <input type="text" className="input-field py-2 text-sm"
+                        value={businessEmail} onChange={(e) => setBusinessEmail(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className="form-label">Telepon</label>
+                      <input type="text" className="input-field py-2 text-sm"
+                        value={businessPhone} onChange={(e) => setBusinessPhone(e.target.value)} />
+                    </div>
                   </div>
-                ))}
-              </div>
-            </section>
-
-            {/* Invoice Display Settings */}
-            <section className="glass-card p-3">
-              <h2 className="text-sm font-semibold mb-2">⚙️ Tampilan Invoice</h2>
-              <div className="grid gap-2 grid-cols-2 sm:grid-cols-4">
-                <input type="text" className="input-field py-1.5 text-sm" placeholder="Judul Halaman"
-                  value={displaySettings.pageTitle}
-                  onChange={(e) => setDisplaySettings({ ...displaySettings, pageTitle: e.target.value })} />
-                <input type="text" className="input-field py-1.5 text-sm" placeholder="Judul Invoice"
-                  value={displaySettings.invoiceTitle}
-                  onChange={(e) => setDisplaySettings({ ...displaySettings, invoiceTitle: e.target.value })} />
-                <div className="flex items-center gap-2">
-                  <label className="text-xs text-[var(--text-muted)]">Warna:</label>
-                  <input type="color" className="w-8 h-8 rounded cursor-pointer border-0"
-                    value={displaySettings.invoiceColor}
-                    onChange={(e) => setDisplaySettings({ ...displaySettings, invoiceColor: e.target.value })} />
-                </div>
-              </div>
-              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-                {[
-                  { key: "showHeader", label: "Header" },
-                  { key: "showFooter", label: "Footer" },
-                  { key: "showBusinessEmail", label: "Email Bisnis" },
-                  { key: "showBusinessPhone", label: "Telp Bisnis" },
-                  { key: "showClientEmail", label: "Email Klien" },
-                  { key: "showClientPhone", label: "Telp Klien" },
-                  { key: "showClientCompany", label: "Perusahaan" },
-                  { key: "showDueDate", label: "Jatuh Tempo" },
-                  { key: "showDP", label: "DP" },
-                  { key: "showBankInfo", label: "Rekening" },
-                  { key: "showNotes", label: "Catatan" },
-                  { key: "showFooterMessage", label: "Pesan Footer" },
-                  { key: "showWatermark", label: "Watermark" },
-                ].map(item => (
-                  <label key={item.key} className="flex items-center gap-1 cursor-pointer text-[var(--text-muted)] hover:text-white">
-                    <input type="checkbox" className="w-3 h-3 accent-[var(--accent)]"
-                      checked={displaySettings[item.key as keyof typeof displaySettings] as boolean}
-                      onChange={(e) => setDisplaySettings({ ...displaySettings, [item.key]: e.target.checked })} />
-                    {item.label}
-                  </label>
-                ))}
-              </div>
-              {displaySettings.showWatermark && (
-                <div className="mt-2 flex gap-2 items-center">
-                  <input type="text" className="input-field py-1 text-xs flex-1" placeholder="Teks Watermark"
-                    value={displaySettings.watermarkText}
-                    onChange={(e) => setDisplaySettings({ ...displaySettings, watermarkText: e.target.value })} />
-                  <div className="flex items-center gap-1">
-                    <span className="text-xs text-[var(--text-muted)]">Opacity:</span>
-                    <input type="range" min="5" max="30" className="w-16 h-2 accent-[var(--accent)]"
-                      value={displaySettings.watermarkOpacity}
-                      onChange={(e) => setDisplaySettings({ ...displaySettings, watermarkOpacity: parseInt(e.target.value) })} />
-                    <span className="text-xs text-[var(--text-muted)] w-6">{displaySettings.watermarkOpacity}%</span>
+                  <div className="border-t border-[var(--border-color)] pt-3">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="form-label">💳 Rekening Bank</span>
+                      <button onClick={() => setBankAccounts([...bankAccounts, { id: generateId(), bank: "", number: "", name: "" }])}
+                        className="btn-secondary text-xs py-1 px-2">+ Tambah</button>
+                    </div>
+                    <div className="space-y-2">
+                      {bankAccounts.map((acc, idx) => (
+                        <div key={acc.id} className="grid gap-2 grid-cols-12 items-center bg-[rgba(0,0,0,0.2)] p-2 rounded-lg">
+                          <input type="text" className="input-field py-1.5 text-xs col-span-3" placeholder="Bank"
+                            value={acc.bank} onChange={(e) => {
+                              const updated = [...bankAccounts];
+                              updated[idx].bank = e.target.value;
+                              setBankAccounts(updated);
+                            }} />
+                          <input type="text" className="input-field py-1.5 text-xs col-span-4" placeholder="No Rekening"
+                            value={acc.number} onChange={(e) => {
+                              const updated = [...bankAccounts];
+                              updated[idx].number = e.target.value;
+                              setBankAccounts(updated);
+                            }} />
+                          <input type="text" className="input-field py-1.5 text-xs col-span-4" placeholder="a.n Nama"
+                            value={acc.name} onChange={(e) => {
+                              const updated = [...bankAccounts];
+                              updated[idx].name = e.target.value;
+                              setBankAccounts(updated);
+                            }} />
+                          <button onClick={() => bankAccounts.length > 1 && setBankAccounts(bankAccounts.filter(a => a.id !== acc.id))}
+                            disabled={bankAccounts.length === 1}
+                            className="col-span-1 btn-icon btn-danger text-xs w-7 h-7">×</button>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </div>
               )}
-              {displaySettings.showNotes && (
-                <textarea className="input-field mt-2 w-full text-xs py-2" rows={2}
-                  placeholder="Catatan invoice (syarat, ketentuan, dll)"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)} />
-              )}
-              {displaySettings.showFooterMessage && (
-                <textarea className="input-field mt-2 w-full text-xs py-2" rows={2}
-                  placeholder="Pesan footer (ucapan terima kasih, dll)"
-                  value={displaySettings.footerMessage}
-                  onChange={(e) => setDisplaySettings({ ...displaySettings, footerMessage: e.target.value })} />
-              )}
             </section>
 
-            {/* Actions */}
-            <div className="flex gap-2">
-              <button onClick={() => setActiveView("invoice")} className="flex-1 btn-primary py-2.5 text-sm">
-                📄 Preview
-              </button>
-              <button onClick={() => saveInvoice("draft")} className="px-4 py-2.5 rounded-xl glass-card hover:bg-[var(--bg-card-hover)] text-sm">
-                💾 Simpan
-              </button>
-              <button onClick={copyInvoiceText} className="px-4 py-2.5 rounded-xl glass-card hover:bg-[var(--bg-card-hover)] text-sm">
-                📋 Copy
-              </button>
-            </div>
+            {/* Invoice Display Settings - Collapsible */}
+            <section className="card-section">
+              <div
+                className="card-section-header cursor-pointer select-none hover:bg-[var(--bg-card-hover)] transition-colors"
+                onClick={() => toggleSection("display")}
+              >
+                <h2 className="card-section-title">⚙️ Tampilan Invoice</h2>
+                <span className={`transition-transform ${collapsedSections.display ? "" : "rotate-180"}`}>▼</span>
+              </div>
+              {!collapsedSections.display && (
+                <div className="card-section-body">
+                  <div className="grid gap-3 grid-cols-2 sm:grid-cols-4 mb-3">
+                    <div>
+                      <label className="form-label">Judul Halaman</label>
+                      <input type="text" className="input-field py-2 text-sm"
+                        value={displaySettings.pageTitle}
+                        onChange={(e) => setDisplaySettings({ ...displaySettings, pageTitle: e.target.value })} />
+                    </div>
+                    <div>
+                      <label className="form-label">Judul Invoice</label>
+                      <input type="text" className="input-field py-2 text-sm"
+                        value={displaySettings.invoiceTitle}
+                        onChange={(e) => setDisplaySettings({ ...displaySettings, invoiceTitle: e.target.value })} />
+                    </div>
+                    <div>
+                      <label className="form-label">Warna Tema</label>
+                      <div className="flex items-center gap-2">
+                        <input type="color" className="w-10 h-10 rounded cursor-pointer border-0"
+                          value={displaySettings.invoiceColor}
+                          onChange={(e) => setDisplaySettings({ ...displaySettings, invoiceColor: e.target.value })} />
+                        <span className="text-xs text-[var(--text-muted)]">{displaySettings.invoiceColor}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="border-t border-[var(--border-color)] pt-3">
+                    <label className="form-label mb-2">Toggle Elemen</label>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {[
+                        { key: "showHeader", label: "Header" },
+                        { key: "showFooter", label: "Footer" },
+                        { key: "showBusinessEmail", label: "Email Bisnis" },
+                        { key: "showBusinessPhone", label: "Telp Bisnis" },
+                        { key: "showClientEmail", label: "Email Klien" },
+                        { key: "showClientPhone", label: "Telp Klien" },
+                        { key: "showClientCompany", label: "Perusahaan" },
+                        { key: "showDueDate", label: "Jatuh Tempo" },
+                        { key: "showDP", label: "DP" },
+                        { key: "showBankInfo", label: "Rekening" },
+                        { key: "showNotes", label: "Catatan" },
+                        { key: "showFooterMessage", label: "Pesan Footer" },
+                        { key: "showWatermark", label: "Watermark" },
+                      ].map(item => (
+                        <label key={item.key} className="flex items-center gap-2 cursor-pointer text-xs p-2 rounded hover:bg-[var(--bg-card-hover)] transition-colors">
+                          <input type="checkbox" className="w-4 h-4 accent-[var(--accent)]"
+                            checked={displaySettings[item.key as keyof typeof displaySettings] as boolean}
+                            onChange={(e) => setDisplaySettings({ ...displaySettings, [item.key]: e.target.checked })} />
+                          <span className="text-[var(--text-secondary)]">{item.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  {displaySettings.showWatermark && (
+                    <div className="mt-3 flex gap-2 items-center">
+                      <input type="text" className="input-field py-2 text-xs flex-1" placeholder="Teks Watermark"
+                        value={displaySettings.watermarkText}
+                        onChange={(e) => setDisplaySettings({ ...displaySettings, watermarkText: e.target.value })} />
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-[var(--text-muted)]">Opacity:</span>
+                        <input type="range" min="5" max="30" className="w-20 h-2 accent-[var(--accent)]"
+                          value={displaySettings.watermarkOpacity}
+                          onChange={(e) => setDisplaySettings({ ...displaySettings, watermarkOpacity: parseInt(e.target.value) })} />
+                        <span className="text-xs text-[var(--text-muted)]">{displaySettings.watermarkOpacity}%</span>
+                      </div>
+                    </div>
+                  )}
+                  {displaySettings.showNotes && (
+                    <div className="mt-3">
+                      <label className="form-label">Catatan Invoice</label>
+                      <textarea className="input-field w-full text-sm py-2" rows={2}
+                        placeholder="Syarat, ketentuan, dll..."
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)} />
+                    </div>
+                  )}
+                  {displaySettings.showFooterMessage && (
+                    <div className="mt-3">
+                      <label className="form-label">Pesan Footer</label>
+                      <textarea className="input-field w-full text-sm py-2" rows={2}
+                        placeholder="Ucapan terima kasih, dll..."
+                        value={displaySettings.footerMessage}
+                        onChange={(e) => setDisplaySettings({ ...displaySettings, footerMessage: e.target.value })} />
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
           </div>
         )}
+
+        {/* Floating Action Bar for Calculator */}
+        {activeView === "calculator" && (
+          <div className="floating-action-bar print:hidden">
+            <button onClick={() => setActiveView("invoice")} className="btn-primary py-3 text-sm">
+              📄 Preview Invoice
+            </button>
+            <button onClick={() => saveInvoice("draft")} className="btn-secondary py-3">
+              💾 Simpan
+            </button>
+            <button onClick={copyInvoiceText} className="btn-secondary py-3">
+              📋 Copy
+            </button>
+          </div>
+        )}
+
 
         {/* History View */}
         {activeView === "history" && (
@@ -970,6 +1199,6 @@ ${notes}
           .print\\:p-6 { padding: 12px !important; }
         }
       `}</style>
-    </div>
+    </div >
   );
 }
