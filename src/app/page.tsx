@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import toast, { Toaster } from "react-hot-toast";
 
 interface InvoiceItem {
   id: string;
@@ -65,7 +66,7 @@ const serviceTemplates = [
 ];
 
 export default function Home() {
-  const [activeView, setActiveView] = useState<"calculator" | "invoice" | "history">("calculator");
+  const [activeView, setActiveView] = useState<"calculator" | "invoice" | "history" | "dashboard">("calculator");
   const invoiceRef = useRef<HTMLDivElement>(null);
 
   // Invoice History
@@ -113,27 +114,21 @@ export default function Home() {
   const [savedClients, setSavedClients] = useState<SavedClient[]>([]);
   const [showClientSelector, setShowClientSelector] = useState(false);
 
-  // Toast Notifications
-  interface Toast {
-    id: string;
-    message: string;
-    type: "success" | "error" | "info";
-  }
-  const [toasts, setToasts] = useState<Toast[]>([]);
-
   // Collapsible Sections
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({
     business: true,
     display: true,
   });
 
-  // Show Toast Helper
-  const showToast = (message: string, type: Toast["type"] = "success") => {
-    const id = generateId();
-    setToasts(prev => [...prev, { id, message, type }]);
-    setTimeout(() => {
-      setToasts(prev => prev.filter(t => t.id !== id));
-    }, 3000);
+  // Show Toast Helper (using react-hot-toast)
+  const showToast = (message: string, type: "success" | "error" | "info" = "success") => {
+    if (type === "success") {
+      toast.success(message);
+    } else if (type === "error") {
+      toast.error(message);
+    } else {
+      toast(message, { icon: "ℹ️" });
+    }
   };
 
   const toggleSection = (section: string) => {
@@ -365,6 +360,7 @@ export default function Home() {
       company: savedClient.company,
     });
     setShowClientSelector(false);
+    showToast(`Data "${savedClient.name}" berhasil dimuat!`, "success");
   };
 
   // Delete Client from List
@@ -475,22 +471,118 @@ ${notes}
     }
   };
 
+  // Export to PDF (using print dialog - more reliable)
+  const exportToPDF = () => {
+    // Set custom filename for PDF download
+    const originalTitle = document.title;
+    const clientName = client.name || "Client";
+    const pdfTitle = `${displaySettings.invoiceTitle}_${invoiceNumber}_${clientName}`.replace(/\s+/g, "_");
+    document.title = pdfTitle;
+
+    showToast("Membuka dialog print untuk export PDF...", "info");
+
+    // Trigger print - user can select "Save as PDF" or "Microsoft Print to PDF"
+    window.print();
+
+    // Restore original title after print dialog
+    setTimeout(() => {
+      document.title = displaySettings.pageTitle || originalTitle;
+    }, 1000);
+  };
+
+  // Share to WhatsApp
+  const shareToWhatsApp = () => {
+    const message = `
+*${displaySettings.invoiceTitle} ${invoiceNumber}*
+
+Dari: ${businessName}
+${businessEmail} | ${businessPhone}
+
+Kepada: ${client.name || "Client"}${client.company ? ` - ${client.company}` : ""}
+
+Tanggal: ${invoiceDate}
+Jatuh Tempo: ${dueDate}
+
+*DETAIL LAYANAN:*
+${items.map(item => `• ${item.name} (${item.quantity}x) = ${formatCurrency(item.price * item.quantity)}`).join("\n")}
+
+*SUBTOTAL:* ${formatCurrency(subtotal)}${discountValue > 0 ? `\n*DISKON:* -${formatCurrency(discountAmount)}` : ""}${includeTax ? `\n*PPN (${taxPercentage}%):* ${formatCurrency(taxAmount)}` : ""}
+*TOTAL:* ${formatCurrency(grandTotal)}
+*DP (${dpPercentage}%):* ${formatCurrency(dpAmount)}
+*SISA:* ${formatCurrency(remainingAmount)}
+
+*PEMBAYARAN:*
+${bankAccounts.map(acc => `${acc.bank} ${acc.number} a.n ${acc.name}`).join("\n")}
+
+${notes ? `_${notes}_` : ""}
+${displaySettings.footerMessage ? `\n${displaySettings.footerMessage}` : ""}
+    `.trim();
+
+    const encodedMessage = encodeURIComponent(message);
+    const phoneNumber = client.phone ? client.phone.replace(/[^0-9]/g, "") : "";
+    const waUrl = phoneNumber
+      ? `https://wa.me/${phoneNumber.startsWith("0") ? "62" + phoneNumber.slice(1) : phoneNumber}?text=${encodedMessage}`
+      : `https://wa.me/?text=${encodedMessage}`;
+
+    window.open(waUrl, "_blank");
+    showToast("Membuka WhatsApp...", "success");
+  };
+
+  // Dashboard Statistics
+  const dashboardStats = {
+    totalRevenue: invoiceHistory
+      .filter(inv => inv.status === "paid")
+      .reduce((sum, inv) => sum + inv.subtotal, 0),
+
+    thisMonthRevenue: invoiceHistory
+      .filter(inv => {
+        const invDate = new Date(inv.createdAt);
+        const now = new Date();
+        return inv.status === "paid" &&
+          invDate.getMonth() === now.getMonth() &&
+          invDate.getFullYear() === now.getFullYear();
+      })
+      .reduce((sum, inv) => sum + inv.subtotal, 0),
+
+    invoiceCount: {
+      total: invoiceHistory.length,
+      draft: invoiceHistory.filter(inv => inv.status === "draft").length,
+      sent: invoiceHistory.filter(inv => inv.status === "sent").length,
+      paid: invoiceHistory.filter(inv => inv.status === "paid").length,
+    },
+
+    topClients: Object.entries(
+      invoiceHistory.reduce((acc, inv) => {
+        const name = inv.client.name || "Unknown";
+        acc[name] = (acc[name] || 0) + inv.subtotal;
+        return acc;
+      }, {} as Record<string, number>)
+    )
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5),
+  };
+
   return (
     <div className="min-h-screen py-6 px-4 sm:py-8 sm:px-6 lg:px-8 print:bg-white print:p-0">
       {/* Toast Notifications */}
-      <div className="toast-container print:hidden">
-        {toasts.map(toast => (
-          <div key={toast.id} className={`toast toast-${toast.type}`}>
-            <span>{toast.type === "success" ? "✓" : toast.type === "error" ? "✕" : "ℹ"}</span>
-            <span>{toast.message}</span>
-          </div>
-        ))}
-      </div>
-
-      {/* Click Away Overlay for Dropdowns */}
-      {showClientSelector && (
-        <div className="click-away-overlay" onClick={() => setShowClientSelector(false)} />
-      )}
+      <Toaster
+        position="top-right"
+        toastOptions={{
+          duration: 3000,
+          style: {
+            background: 'rgba(30, 30, 30, 0.95)',
+            color: '#fff',
+            borderRadius: '12px',
+            padding: '12px 16px',
+          },
+          success: {
+            iconTheme: { primary: '#10b981', secondary: '#fff' },
+          },
+          error: {
+            iconTheme: { primary: '#ef4444', secondary: '#fff' },
+          },
+        }}
+      />
 
       <div className="fixed inset-0 -z-10 overflow-hidden print:hidden">
         <div className="absolute -top-40 -right-40 w-80 h-80 rounded-full opacity-20"
@@ -541,6 +633,17 @@ ${notes}
           >
             <span className="flex items-center justify-center gap-2">
               📚 <span className="hidden sm:inline">History</span> <span className="text-xs opacity-75">({invoiceHistory.length})</span>
+            </span>
+          </button>
+          <button
+            onClick={() => setActiveView("dashboard")}
+            className={`flex-1 py-3 px-4 rounded-xl font-medium transition-all text-sm ${activeView === "dashboard"
+              ? "bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-lg"
+              : "glass-card text-[var(--text-secondary)] hover:text-white"
+              }`}
+          >
+            <span className="flex items-center justify-center gap-2">
+              📊 <span className="hidden sm:inline">Stats</span>
             </span>
           </button>
         </div>
@@ -686,16 +789,14 @@ ${notes}
                       � Pilih Client ({savedClients.length})
                     </button>
                     {showClientSelector && savedClients.length > 0 && (
-                      <div className="absolute right-0 top-full mt-1 w-72 max-h-64 overflow-y-auto z-50 glass-card rounded-lg shadow-xl border border-[var(--border-color)]">
+                      <div className="absolute right-0 top-full mt-1 w-72 max-h-64 overflow-y-auto z-[100] glass-card rounded-lg shadow-xl border border-[var(--border-color)]">
                         {savedClients.map((sc) => (
                           <div
                             key={sc.id}
-                            className="p-2 hover:bg-[var(--bg-card-hover)] border-b border-[var(--border-color)] last:border-b-0 flex items-center gap-2"
+                            className="p-2 hover:bg-[var(--bg-card-hover)] border-b border-[var(--border-color)] last:border-b-0 flex items-center gap-2 cursor-pointer"
+                            onClick={() => loadClientFromList(sc)}
                           >
-                            <div
-                              className="flex-1 cursor-pointer min-w-0"
-                              onClick={() => loadClientFromList(sc)}
-                            >
+                            <div className="flex-1 min-w-0">
                               <div className="font-medium text-sm truncate">{sc.name}</div>
                               <div className="text-[10px] text-[var(--text-muted)] truncate">
                                 {sc.company && `${sc.company} • `}
@@ -707,7 +808,7 @@ ${notes}
                                 e.stopPropagation();
                                 deleteClientFromList(sc.id);
                               }}
-                              className="p-1 text-red-400 hover:bg-red-500/20 rounded text-xs"
+                              className="p-1.5 text-red-400 hover:bg-red-500/20 rounded text-xs shrink-0"
                             >
                               🗑️
                             </button>
@@ -980,16 +1081,122 @@ ${notes}
           </div>
         )}
 
+        {/* Dashboard View */}
+        {activeView === "dashboard" && (
+          <div className="space-y-4 print:hidden">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold">📊 Dashboard Statistik</h2>
+              <button onClick={() => setActiveView("calculator")} className="btn-secondary text-xs py-1.5 px-3">
+                + Buat Invoice Baru
+              </button>
+            </div>
+
+            {/* Stats Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="card-section p-4">
+                <div className="text-xs text-[var(--text-muted)] mb-1">Total Revenue</div>
+                <div className="text-xl font-bold text-emerald-400">{formatCurrency(dashboardStats.totalRevenue)}</div>
+                <div className="text-[10px] text-[var(--text-muted)]">Dari invoice paid</div>
+              </div>
+              <div className="card-section p-4">
+                <div className="text-xs text-[var(--text-muted)] mb-1">Bulan Ini</div>
+                <div className="text-xl font-bold text-cyan-400">{formatCurrency(dashboardStats.thisMonthRevenue)}</div>
+                <div className="text-[10px] text-[var(--text-muted)]">{new Date().toLocaleDateString("id-ID", { month: "long", year: "numeric" })}</div>
+              </div>
+              <div className="card-section p-4">
+                <div className="text-xs text-[var(--text-muted)] mb-1">Total Invoice</div>
+                <div className="text-xl font-bold">{dashboardStats.invoiceCount.total}</div>
+                <div className="text-[10px] text-[var(--text-muted)]">Sepanjang waktu</div>
+              </div>
+              <div className="card-section p-4">
+                <div className="text-xs text-[var(--text-muted)] mb-1">Sudah Dibayar</div>
+                <div className="text-xl font-bold text-green-400">{dashboardStats.invoiceCount.paid}</div>
+                <div className="text-[10px] text-[var(--text-muted)]">dari {dashboardStats.invoiceCount.total} invoice</div>
+              </div>
+            </div>
+
+            {/* Invoice Status */}
+            <div className="card-section">
+              <div className="card-section-header">
+                <h3 className="card-section-title">📋 Status Invoice</h3>
+              </div>
+              <div className="card-section-body">
+                <div className="grid grid-cols-3 gap-4">
+                  <div className="text-center p-3 rounded-lg bg-gray-500/10">
+                    <div className="text-2xl font-bold text-gray-400">{dashboardStats.invoiceCount.draft}</div>
+                    <div className="text-xs text-[var(--text-muted)]">Draft</div>
+                  </div>
+                  <div className="text-center p-3 rounded-lg bg-blue-500/10">
+                    <div className="text-2xl font-bold text-blue-400">{dashboardStats.invoiceCount.sent}</div>
+                    <div className="text-xs text-[var(--text-muted)]">Terkirim</div>
+                  </div>
+                  <div className="text-center p-3 rounded-lg bg-green-500/10">
+                    <div className="text-2xl font-bold text-green-400">{dashboardStats.invoiceCount.paid}</div>
+                    <div className="text-xs text-[var(--text-muted)]">Dibayar</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Top Clients */}
+            <div className="card-section">
+              <div className="card-section-header">
+                <h3 className="card-section-title">🏆 Top Clients</h3>
+              </div>
+              <div className="card-section-body">
+                {dashboardStats.topClients.length === 0 ? (
+                  <div className="text-center text-[var(--text-muted)] py-4">
+                    <div className="text-3xl mb-2">📭</div>
+                    <p className="text-sm">Belum ada data client</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {dashboardStats.topClients.map(([name, revenue], index) => (
+                      <div key={name} className="flex items-center justify-between p-2 rounded-lg bg-[rgba(0,0,0,0.2)]">
+                        <div className="flex items-center gap-3">
+                          <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${index === 0 ? "bg-yellow-500/20 text-yellow-400" :
+                            index === 1 ? "bg-gray-400/20 text-gray-300" :
+                              index === 2 ? "bg-amber-700/20 text-amber-600" :
+                                "bg-[var(--bg-card)] text-[var(--text-muted)]"
+                            }`}>
+                            {index + 1}
+                          </span>
+                          <span className="font-medium text-sm">{name}</span>
+                        </div>
+                        <span className="text-sm font-semibold text-emerald-400">{formatCurrency(revenue)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Quick Actions */}
+            <div className="flex gap-2">
+              <button onClick={() => setActiveView("calculator")} className="flex-1 btn-primary py-3">
+                🧮 Buat Invoice Baru
+              </button>
+              <button onClick={() => setActiveView("history")} className="flex-1 btn-secondary py-3">
+                📚 Lihat Semua Invoice
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Invoice Preview */}
         {activeView === "invoice" && (
           <div>
-            <div className="flex gap-2 mb-3 print:hidden">
+            <div className="flex flex-wrap gap-2 mb-3 print:hidden">
               <button onClick={() => setActiveView("calculator")}
                 className="px-3 py-1.5 rounded-lg glass-card hover:bg-[var(--bg-card-hover)] text-sm">← Kembali</button>
+              <button onClick={exportToPDF}
+                className="px-3 py-1.5 rounded-lg bg-[var(--primary-start)] text-white text-sm">🖨️ Save PDF</button>
+              <button onClick={shareToWhatsApp}
+                className="px-3 py-1.5 rounded-lg bg-green-600 text-white text-sm">📱 WhatsApp</button>
               <button onClick={printInvoice}
-                className="px-3 py-1.5 rounded-lg bg-[var(--primary-start)] text-white text-sm">🖨️ Print</button>
+                className="px-3 py-1.5 rounded-lg glass-card hover:bg-[var(--bg-card-hover)] text-sm">🖨️ Print</button>
               <button onClick={() => saveInvoice("sent")}
-                className="px-3 py-1.5 rounded-lg glass-card hover:bg-[var(--bg-card-hover)] text-sm">💾 Simpan & Kirim</button>
+                className="px-3 py-1.5 rounded-lg glass-card hover:bg-[var(--bg-card-hover)] text-sm">💾 Simpan</button>
               <button onClick={copyInvoiceText}
                 className="px-3 py-1.5 rounded-lg glass-card hover:bg-[var(--bg-card-hover)] text-sm">📋 Copy</button>
             </div>
@@ -1185,18 +1392,16 @@ ${notes}
         @media print {
           @page {
             size: A4;
-            margin: 8mm;
+            margin: 5mm;
           }
           html, body {
             background: white !important;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
-            margin: 0;
-            padding: 0;
-            font-size: 12px;
+            margin: 0 !important;
+            padding: 0 !important;
           }
           .print\\:hidden { display: none !important; }
-          .print\\:p-6 { padding: 12px !important; }
         }
       `}</style>
     </div >
