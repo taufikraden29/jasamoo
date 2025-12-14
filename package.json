@@ -11,7 +11,7 @@
   "dependencies": {
     "@tanstack/react-query": "^5.90.12",
     "html2pdf.js": "^0.12.1",
-    "next": "16.0.7",
+    "next": "16.0.10",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "react-hot-toast": "^2.6.0"
